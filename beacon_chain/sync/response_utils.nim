@@ -223,6 +223,19 @@ func groupSidecars*(
 
   ok(grouped)
 
+func groupEnvelopes*(
+    blocks: openArray[ForkedSignedBeaconBlock],
+    envelopes: openArray[ref SignedExecutionPayloadEnvelope]
+): seq[GloasEnvelopeResponseRecord] =
+  var res: seq[GloasEnvelopeResponseRecord]
+  let envelopesTable =
+    envelopes.mapIt((it[].message.beacon_block_root, it)).toTable()
+  for signedBlock in blocks:
+    let envelope = envelopesTable.getOrDefault(signedBlock.root)
+    res.add(GloasEnvelopeResponseRecord(
+      signedBlock: signedBlock, signedEnvelope: envelope))
+  res
+
 func validateBlocks*(
     srange: SyncRange,
     items: openArray[SyncResponseItem],
