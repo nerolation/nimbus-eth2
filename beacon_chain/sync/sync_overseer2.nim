@@ -667,7 +667,7 @@ proc createQueues(
               if overseer.shouldGetColumns(forkyBlck.message.slot):
                 let res =
                   overseer.gloasColumnQuarantine[].popSidecarsOrCount(
-                    forkyBlck.root)
+                    forkyBlck.root, false)
                 if res.isErr():
                   if isNil(item.signedEnvelope) and (res.error == 0):
                     Opt.none(seq[ref gloas.DataColumnSidecar])
