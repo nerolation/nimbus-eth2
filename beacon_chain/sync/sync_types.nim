@@ -17,11 +17,23 @@ import results, chronos,
        ".."/validators/validator_monitor,
        ".."/[beacon_clock, conf],
        ".."/networking/eth2_network,
-       "."/[sync_manager, validator_custody, sync_dag, block_buffer]
+       "."/[validator_custody, sync_dag, sync_queue, block_buffer]
 
 export results, chronos, block_pools_types, conf, sync_dag
 
+const
+  WeakSubjectivityLogMessage* =
+    "Database state missing or too old, cannot sync - resync the client " &
+    "using a trusted node or allow lenient long-range syncing with the " &
+    "`--long-range-sync=lenient` option. See " &
+    "https://nimbus.guide/faq.html#what-is-long-range-sync " &
+    "for more information"
+
 type
+  SyncMoment* = object
+    stamp*: chronos.Moment
+    slots*: uint64
+
   BlockDataChunk* = ref object
     resfut*: Future[Result[void, string]].Raising([CancelledError])
     onStateUpdatedCb*: OnStateUpdated
@@ -32,27 +44,6 @@ type
     UntrustedSyncInit,
     UntrustedSyncDownload,
     UntrustedSyncRebuild
-
-  SyncOverseer* = object
-    statusMsg*: Opt[string]
-    consensusManager*: ref ConsensusManager
-    validatorMonitor*: ref ValidatorMonitor
-    config*: BeaconNodeConf
-    getBeaconTimeFn*: GetBeaconTimeFn
-    clist*: ChainListRef
-    beaconClock*: BeaconClock
-    eventQueue*: AsyncEventQueue[ForkedLightClientHeader]
-    loopFuture*: Future[void].Raising([])
-    forwardSync*: SyncManager[Peer, PeerId]
-    backwardSync*: SyncManager[Peer, PeerId]
-    untrustedSync*: SyncManager[Peer, PeerId]
-    batchVerifier*: ref BatchVerifier
-    pool*: PeerPool[Peer, PeerId]
-    avgSpeedCounter*: int
-    avgSpeed*: float
-    blocksQueue*: AsyncQueue[BlockDataChunk]
-    untrustedInProgress*: bool
-    syncKind*: SyncKind
 
   SyncOverseer2* = object
     network*: Eth2Node
@@ -92,46 +83,7 @@ type
     sdag*: SyncDag[Peer, PeerId]
     eraBid*: Opt[BlockId]
 
-  SyncOverseerRef* = ref SyncOverseer
-
   SyncOverseerRef2* = ref SyncOverseer2
-
-proc new*(
-    t: typedesc[SyncOverseerRef],
-    cm: ref ConsensusManager,
-    vm: ref ValidatorMonitor,
-    configuration: BeaconNodeConf,
-    bt: GetBeaconTimeFn,
-    clist: ChainListRef,
-    clock: BeaconClock,
-    eq: AsyncEventQueue[ForkedLightClientHeader],
-    pool: PeerPool[Peer, PeerId],
-    blockVerifier: BlockVerifier,
-    forwardSync: SyncManager[Peer, PeerId],
-    backwardSync: SyncManager[Peer, PeerId],
-    untrustedSync: SyncManager[Peer, PeerId]
-): SyncOverseerRef =
-  SyncOverseerRef(
-    consensusManager: cm,
-    validatorMonitor: vm,
-    config: configuration,
-    getBeaconTimeFn: bt,
-    clist: clist,
-    beaconClock: clock,
-    eventQueue: eq,
-    pool: pool,
-    blockVerifier: BlockVerifier,
-    forwardSync: forwardSync,
-    backwardSync: backwardSync,
-    untrustedSync: untrustedSync,
-    untrustedInProgress: false,
-    blocksQueue: newAsyncQueue[BlockDataChunk]())
-
-proc syncInProgress*(overseer: SyncOverseerRef): bool =
-  overseer.forwardSync.inProgress or
-  overseer.backwardSync.inProgress or
-  overseer.untrustedSync.inProgress or
-  overseer.untrustedInProgress
 
 proc new*(
     t: typedesc[SyncOverseerRef2],
@@ -173,3 +125,42 @@ proc new*(
     localPeerId: net.peerId(),
     sdag: SyncDag.init(Peer, PeerId, cm.dag.cfg),
   )
+
+proc now*(sm: typedesc[SyncMoment], slots: uint64): SyncMoment {.inline.} =
+  SyncMoment(stamp: now(chronos.Moment), slots: slots)
+
+proc speed*(start, finish: SyncMoment): float {.inline.} =
+  ## Returns number of slots per second.
+  if finish.slots <= start.slots or finish.stamp <= start.stamp:
+    0.0 # replays for example
+  else:
+    let
+      slots = float(finish.slots - start.slots)
+      dur = toFloatSeconds(finish.stamp - start.stamp)
+    slots / dur
+
+proc toTimeLeftString*(d: Duration): string =
+  if d == InfiniteDuration:
+    "<calculation pending>"
+  else:
+    var v = d
+    var res = ""
+    let ndays = chronos.days(v)
+    if ndays > 0:
+      res = res & (if ndays < 10: "0" & $ndays else: $ndays) & "d"
+      v = v - chronos.days(ndays)
+
+    let nhours = chronos.hours(v)
+    if nhours > 0:
+      res = res & (if nhours < 10: "0" & $nhours else: $nhours) & "h"
+      v = v - chronos.hours(nhours)
+    else:
+      res =  res & "00h"
+
+    let nmins = chronos.minutes(v)
+    if nmins > 0:
+      res = res & (if nmins < 10: "0" & $nmins else: $nmins) & "m"
+      v = v - chronos.minutes(nmins)
+    else:
+      res = res & "00m"
+    res

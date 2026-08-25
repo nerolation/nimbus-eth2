@@ -12,7 +12,7 @@ import
   chronicles,
   eth/enr/enr,
   libp2p/[multiaddress, multicodec, peerstore],
-  ../version, ../beacon_node, ../sync/sync_manager,
+  ../version, ../beacon_node,
   ../networking/[eth2_network, peer_pool],
   ../spec/datatypes/base,
   ./rest_utils

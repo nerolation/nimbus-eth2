@@ -18,7 +18,7 @@ import
   ./rest_utils,
   ../el/el_manager,
   ../spec/[forks, beacon_time, peerdas_helpers, column_map],
-  ../sync/validator_custody,
+  ../sync/[validator_custody, sync_queue],
   ../beacon_node, ../nimbus_binary_common,
   ../consensus_object_pools/[column_quarantine, envelope_quarantine]
 
@@ -172,10 +172,6 @@ proc installNimbusApiHandlers*(router: var RestRouter, node: BeaconNode) =
         justified_block_root: justified.root.data.toHex()
       )
     )
-
-  router.api2(MethodGet, "/nimbus/v1/syncmanager/status") do (
-    ) -> RestApiResponse:
-    RestApiResponse.jsonResponse(node.syncManager.inProgress)
 
   router.api2(MethodGet, "/nimbus/v1/node/peerid") do (
     ) -> RestApiResponse:
