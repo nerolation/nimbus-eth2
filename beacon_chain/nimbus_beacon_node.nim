@@ -449,14 +449,6 @@ proc checkWeakSubjectivityCheckpoint(
 
 from ./spec/state_transition_block import kzg_commitment_to_versioned_hash
 
-func isSlotWithinWeakSubjectivityPeriod(dag: ChainDAGRef, slot: Slot): bool =
-  let
-    checkpoint = Checkpoint(
-      epoch: dag.headState.slot.epoch(),
-      root: dag.headState.latest_block_header.state_root)
-  is_within_weak_subjectivity_period(dag.cfg, slot,
-                                     dag.headState, checkpoint)
-
 proc initFullNode(
     node: BeaconNode,
     rng: ref HmacDrbgContext,
@@ -574,36 +566,6 @@ proc initFullNode(
         else:
           data
       eventBus.finalQueue.emit(eventData)
-
-  func getLocalHeadSlot(): Slot =
-    dag.head.slot
-
-  proc getLocalWallSlot(): Slot =
-    node.currentSlot
-
-  func getFirstSlotAtFinalizedEpoch(): Slot =
-    dag.finalizedHead.slot
-
-  func getBackfillSlot(): Slot =
-    if dag.backfill.parent_root != dag.tail.root:
-      dag.backfill.slot
-    else:
-      dag.tail.slot
-
-  func getUntrustedBackfillSlot(): Slot =
-    if clist.tail.isSome():
-      clist.tail.get().blck.slot
-    else:
-      dag.tail.slot
-
-  func getFrontfillSlot(): Slot =
-    max(dag.frontfill.get(BlockId()).slot, dag.horizon)
-
-  proc isWithinWeakSubjectivityPeriod(): bool =
-    isSlotWithinWeakSubjectivityPeriod(node.dag, node.currentSlot)
-
-  proc forkAtEpoch(epoch: Epoch): ConsensusFork =
-    consensusForkAtEpoch(dag.cfg, epoch)
 
   proc eventWaiter(): Future[void] {.async: (raises: [CancelledError]).} =
     await node.shutdownEvent.wait()
@@ -2023,9 +1985,6 @@ proc runOnSecondLoop(node: BeaconNode) {.async.} =
     ticks_delay.set(sleepTime.nanoseconds.float / nanosecondsIn1s)
     trace "onSecond task completed",
       sleepTime, processingTime = chronos.now(chronos.Moment) - afterSleep
-
-func connectedPeersCount(node: BeaconNode): int =
-  len(node.network.peerPool)
 
 proc installRestHandlers(restServer: RestServerRef, node: BeaconNode) =
   restServer.router.installBeaconApiHandlers(node)

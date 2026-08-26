@@ -8,7 +8,7 @@
 {.push raises: [].}
 
 import results, chronos,
-       ".."/spec/[forks_light_client, signatures_batch],
+       ".."/spec/[forks_light_client, signatures_batch, weak_subjectivity],
        ".."/consensus_object_pools/[block_pools_types, blockchain_dag,
                                     attestation_pool, blockchain_list,
                                     column_quarantine, block_quarantine,
@@ -164,3 +164,11 @@ proc toTimeLeftString*(d: Duration): string =
     else:
       res = res & "00m"
     res
+
+func isSlotWithinWeakSubjectivityPeriod*(dag: ChainDAGRef, slot: Slot): bool =
+  let
+    checkpoint = Checkpoint(
+      epoch: dag.headState.slot.epoch(),
+      root: dag.headState.latest_block_header.state_root)
+  is_within_weak_subjectivity_period(dag.cfg, slot,
+                                     dag.headState, checkpoint)
